@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0f1318" />
+    <title>Sat → SDR auto</title>
+  </head>
+  <body>
+    <header>
+      <label>Satélite
+        <select id="sat">
+          <option value="" disabled selected>Cargando satélites…</option>
+        </select>
+      </label>
+      <label>Elev. mín <input id="minEl" type="number" value="5" min="0" max="60" style="width: 55px" />°</label>
+      <label>Máx. ventanas <input id="maxWin" type="number" value="4" min="1" max="12" style="width: 55px" /></label>
+      <label><input id="auto" type="checkbox" checked /> Auto-abrir</label>
+      <label><input id="trk" type="checkbox" /> Traza</label>
+      <button id="muteAll">🔊 Silenciar todo</button>
+      <button id="force">Forzar abrir (test)</button>
+      <span id="db-status" role="status" aria-live="polite">BD: verificando…</span>
+      <span id="st" role="status" aria-live="polite">Cargando…</span>
+    </header>
+    <main>
+      <section id="side">
+        <div id="mapbox">
+          <button id="mapctr" title="Centrar mapa en el satélite">🎯</button>
+          <button id="mapbig" title="Agrandar mapa">⛶</button>
+          <div id="map"></div>
+        </div>
+        <div id="channel-filter">
+          <label for="sat-channel">Canal del satélite</label>
+          <select id="sat-channel" disabled>
+            <option>Selecciona un satélite</option>
+          </select>
+          <fieldset id="type-filter">
+            <legend>Tipos de SDR</legend>
+            <div id="type-options"></div>
+          </fieldset>
+          <span id="filter-status" role="status" aria-live="polite"></span>
+        </div>
+        <div id="info"></div>
+      </section>
+      <section id="grid" aria-label="Receptores SDR">
+        <div id="empty">Esperando pase…</div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,149 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { OpenWebRxClient, openWebRxSocketUrl } from "../src/openwebrx.js";
+
+test("OpenWebRX WebSocket URL uses the secure same-origin relay", () => {
+  assert.equal(
+    openWebRxSocketUrl(42, 8, "https://app.example/tracker/"),
+    "wss://app.example/api/openwebrx/42/8/ws",
+  );
+  assert.equal(
+    openWebRxSocketUrl(42, 8, "http://localhost:3000/"),
+    "ws://localhost:3000/api/openwebrx/42/8/ws",
+  );
+});
+
+test("OpenWebRX refuses channels without a saved SDR profile", () => {
+  assert.throws(
+    () =>
+      new OpenWebRxClient(
+        { id: 1, url_base: "http://radio.example" },
+        { id: 9, sdr: null, profile_id: null },
+      ),
+    /no tiene SDR y perfil configurados/,
+  );
+});
+
+test("OpenWebRX loads the saved profile and tunes only within its channel", () => {
+  const originalWebSocket = globalThis.WebSocket;
+  const originalLocation = Object.getOwnPropertyDescriptor(
+    globalThis,
+    "location",
+  );
+  class FakeWebSocket {
+    static OPEN = 1;
+    static CLOSING = 2;
+    static instances = [];
+
+    constructor(url) {
+      this.url = url;
+      this.readyState = 0;
+      this.listeners = new Map();
+      this.sent = [];
+      FakeWebSocket.instances.push(this);
+    }
+
+    addEventListener(type, listener) {
+      this.listeners.set(type, listener);
+    }
+
+    send(message) {
+      this.sent.push(message);
+    }
+
+    close() {
+      this.readyState = 3;
+    }
+
+    dispatch(type, data) {
+      this.listeners.get(type)?.({ data });
+    }
+  }
+
+  globalThis.WebSocket = FakeWebSocket;
+  Object.defineProperty(globalThis, "location", {
+    configurable: true,
+    value: { href: "https://app.example/" },
+  });
+  try {
+    const states = [];
+    const client = new OpenWebRxClient(
+      {
+        id: 11,
+        url_base: "https://radio.example",
+        mapa_modos: { NFM: "nfm" },
+      },
+      {
+        id: 8,
+        freq_izq_hz: 144000000,
+        center_freq_hz: 145000000,
+        freq_der_hz: 146000000,
+        sample_rate_hz: 2000000,
+        sdr: "3",
+        profile_id: "8",
+      },
+      { onState: (message) => states.push(message) },
+    );
+    const socket = FakeWebSocket.instances.at(-1);
+    socket.readyState = FakeWebSocket.OPEN;
+    socket.dispatch("open");
+    client.tune(145500000, "NFM");
+    socket.dispatch(
+      "message",
+      JSON.stringify({
+        type: "profiles",
+        value: [{ id: "3|8", name: "2m" }],
+      }),
+    );
+    assert.deepEqual(JSON.parse(socket.sent.at(-1)), {
+      type: "selectprofile",
+      params: { profile: "3|8" },
+    });
+
+    socket.dispatch(
+      "message",
+      JSON.stringify({
+        type: "config",
+        value: { center_freq: 145000000, samp_rate: 2000000 },
+      }),
+    );
+    const controls = socket.sent
+      .filter((message) => message.startsWith("{"))
+      .map((message) => JSON.parse(message))
+      .filter((message) => message.type === "dspcontrol");
+    assert.deepEqual(controls[0].params, {
+      low_cut: -6000,
+      high_cut: 6000,
+      offset_freq: 500000,
+      mod: "nfm",
+      squelch_level: -150,
+    });
+    assert.deepEqual(controls[1], {
+      type: "dspcontrol",
+      action: "start",
+    });
+
+    const beforeInvalidTune = socket.sent.length;
+    assert.equal(client.tune(146000001, "NFM"), false);
+    assert.equal(socket.sent.length, beforeInvalidTune);
+    assert.ok(states.some((message) => message.includes("fuera del rango")));
+    assert.deepEqual(
+      [...client.decodePcm(new Uint8Array([0, 128, 255, 127]))],
+      [-1, 32767 / 32768],
+    );
+    assert.equal(
+      client.decodeAdpcm(
+        new Uint8Array([83, 89, 78, 67, 0, 0, 0, 0, 17]),
+      ).length,
+      2,
+    );
+    client.destroy();
+  } finally {
+    globalThis.WebSocket = originalWebSocket;
+    if (originalLocation) {
+      Object.defineProperty(globalThis, "location", originalLocation);
+    } else {
+      delete globalThis.location;
+    }
+  }
+});

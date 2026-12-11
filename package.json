@@ -1,0 +1,23 @@
+{
+  "name": "satellite-sdr-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch server/index.js",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "leaflet": "^1.9.4",
+    "mysql2": "^3.14.0",
+    "satellite.js": "^6.0.1",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "vite": "^6.3.5"
+  }
+}
