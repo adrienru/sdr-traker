@@ -24,14 +24,14 @@ test("the relay maps configured HTTP and HTTPS receivers to their WebSocket endp
   );
 });
 
-test("the WSS relay connects only to the configured channel and forwards its profile", async (context) => {
+test("the WSS relay uses the active saved profile before forwarding tuning", async (context) => {
   const upstreamServer = createServer();
   const upstreamWebSocketServer = new WebSocketServer({
     server: upstreamServer,
   });
-  let resolveProfileMessage;
-  const receivedProfile = new Promise((resolve) => {
-    resolveProfileMessage = resolve;
+  let resolveTuneMessage;
+  const receivedTune = new Promise((resolve) => {
+    resolveTuneMessage = resolve;
   });
   upstreamWebSocketServer.on("connection", (socket) => {
     socket.on("message", (data, isBinary) => {
@@ -39,10 +39,24 @@ test("the WSS relay connects only to the configured channel and forwards its pro
       const message = data.toString();
       if (message.startsWith("SERVER DE CLIENT")) {
         socket.send(
+          JSON.stringify({
+            type: "config",
+            value: {
+              center_freq: 145000000,
+              samp_rate: 2000000,
+              sdr_id: "3",
+              profile_id: "8",
+            },
+          }),
+        );
+        socket.send(
           JSON.stringify({ type: "profiles", value: [{ id: "3|8" }] }),
         );
       } else {
-        resolveProfileMessage(JSON.parse(message));
+        const parsed = JSON.parse(message);
+        if (parsed.type === "dspcontrol") {
+          resolveTuneMessage(parsed);
+        }
       }
     });
   });
@@ -96,16 +110,15 @@ test("the WSS relay connects only to the configured channel and forwards its pro
   client.send("SERVER DE CLIENT client=openwebrx.js type=receiver");
   const profileList = await receivedProfiles;
   assert.equal(profileList.value[0].id, "3|8");
-
   client.send(
     JSON.stringify({
-      type: "selectprofile",
-      params: { profile: "3|8" },
+      type: "dspcontrol",
+      params: { offset_freq: 1000001, mod: "nfm" },
     }),
   );
-  assert.deepEqual(await receivedProfile, {
-    type: "selectprofile",
-    params: { profile: "3|8" },
+  assert.deepEqual(await receivedTune, {
+    type: "dspcontrol",
+    params: { offset_freq: 1000000, mod: "nfm" },
   });
 
   const closed = once(client, "close");
@@ -161,9 +174,30 @@ test("the relay permits only the saved profile and tuning inside its band", () =
   assert.equal(
     allowed({
       type: "dspcontrol",
-      params: { offset_freq: 1000001, mod: "nfm" },
+      params: { offset_freq: 1200000, mod: "nfm" },
     }),
     false,
+  );
+  assert.equal(
+    isAllowedOpenWebRxMessage(
+      Buffer.from(
+        JSON.stringify({
+          type: "dspcontrol",
+          params: { offset_freq: 350000, mod: "nfm" },
+        }),
+      ),
+      false,
+      {
+        freq_izq_hz: 6850000,
+        center_freq_hz: 7100000,
+        freq_der_hz: 7350000,
+        sample_rate_hz: 500000,
+      },
+      "3|8",
+      7000000,
+      500000,
+    ),
+    true,
   );
   assert.equal(
     allowed({ type: "dspcontrol", action: "start" }),

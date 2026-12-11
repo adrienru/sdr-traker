@@ -1,5 +1,9 @@
 import { WebSocket, WebSocketServer } from "ws";
-import { matchOpenWebRxProfile } from "../src/openwebrx-profile.js";
+import {
+  clampOpenWebRxFrequency,
+  configMatchesOpenWebRxProfile,
+  matchOpenWebRxProfile,
+} from "../src/openwebrx-profile.js";
 
 const MAX_CONNECTIONS_PER_CHANNEL = 8;
 const MAX_TOTAL_CONNECTIONS = 64;
@@ -31,7 +35,14 @@ export function openWebRxUpstreamUrl(urlBase) {
   return url.href;
 }
 
-export function isAllowedOpenWebRxMessage(data, isBinary, channel, profile) {
+export function isAllowedOpenWebRxMessage(
+  data,
+  isBinary,
+  channel,
+  profile,
+  serverCenterFreqHz,
+  serverSampleRateHz,
+) {
   if (isBinary) return false;
   const text = data.toString();
   if (text === "SERVER DE CLIENT client=openwebrx.js type=receiver") {
@@ -120,27 +131,14 @@ export function isAllowedOpenWebRxMessage(data, isBinary, channel, profile) {
     return false;
   }
   if ("offset_freq" in params) {
-    const centerHz = Number(channel.center_freq_hz);
-    const sampleRateHz = Number(channel.sample_rate_hz);
-    const lowerHz = Math.max(
-      Number(channel.freq_izq_hz),
-      centerHz - sampleRateHz / 2,
+    const tuning = clampOpenWebRxFrequency(
+      Number(serverCenterFreqHz ?? channel.center_freq_hz) +
+        params.offset_freq,
+      channel,
+      serverCenterFreqHz ?? channel.center_freq_hz,
+      serverSampleRateHz ?? channel.sample_rate_hz,
     );
-    const upperHz = Math.min(
-      Number(channel.freq_der_hz),
-      centerHz + sampleRateHz / 2,
-    );
-    const frequencyHz = centerHz + params.offset_freq;
-    if (
-      !Number.isFinite(frequencyHz) ||
-      !Number.isFinite(lowerHz) ||
-      !Number.isFinite(upperHz) ||
-      lowerHz > upperHz ||
-      frequencyHz < lowerHz ||
-      frequencyHz > upperHz
-    ) {
-      return false;
-    }
+    if (!tuning.allowed) return false;
   }
   return true;
 }
@@ -272,6 +270,28 @@ export function attachOpenWebRxRelay(server, pool) {
           upgraded = true;
           let closing = false;
           let authorizedProfileId = null;
+          let serverCenterFreqHz = null;
+          let serverSampleRateHz = null;
+          let lastServerCenterFreqHz = null;
+          let latestServerConfig = null;
+          const updateActiveProfileConfig = (config) => {
+            if (
+              !authorizedProfileId ||
+              !configMatchesOpenWebRxProfile(
+                config ?? {},
+                authorizedProfileId,
+                row,
+              )
+            ) {
+              return;
+            }
+            const centerHz = Number(config.center_freq);
+            const sampleRateHz = Number(config.samp_rate);
+            if (Number.isFinite(centerHz)) serverCenterFreqHz = centerHz;
+            if (Number.isFinite(sampleRateHz)) {
+              serverSampleRateHz = sampleRateHz;
+            }
+          };
           const closeBoth = (code = 1000, reason = "Conexión cerrada") => {
             if (closing) return;
             closing = true;
@@ -281,19 +301,97 @@ export function attachOpenWebRxRelay(server, pool) {
           };
 
           client.on("message", (data, isBinary) => {
+            let message = null;
+            let parseError = null;
+            if (!isBinary) {
+              try {
+                message = JSON.parse(data.toString());
+              } catch (error) {
+                parseError = error;
+              }
+            }
             if (
               !isAllowedOpenWebRxMessage(
                 data,
                 isBinary,
                 row,
                 authorizedProfileId,
+                serverCenterFreqHz,
+                serverSampleRateHz,
               )
             ) {
+              const params = message?.params;
+              const offsetFrequency = Number(params?.offset_freq);
+              const centerFrequency = Number(
+                serverCenterFreqHz ?? row.center_freq_hz,
+              );
+              const frequencyHz =
+                Number.isFinite(offsetFrequency) &&
+                Number.isFinite(centerFrequency)
+                  ? centerFrequency + offsetFrequency
+                  : null;
+              const frequencyCheck =
+                message?.type === "dspcontrol" &&
+                Number.isFinite(offsetFrequency)
+                  ? clampOpenWebRxFrequency(
+                      frequencyHz,
+                      row,
+                      serverCenterFreqHz ?? row.center_freq_hz,
+                      serverSampleRateHz ?? row.sample_rate_hz,
+                    )
+                  : null;
+              const reason =
+                message?.type === "selectprofile"
+                  ? "profile_id no coincide con el perfil autorizado"
+                  : frequencyCheck && !frequencyCheck.allowed
+                    ? "frecuencia fuera del canal o del margen Doppler permitido"
+                    : "tipo de mensaje o parámetros no permitidos";
+              console.warn("OpenWebRX relay cerrará la conexión con 1008", {
+                nodo_id: receiverId,
+                profile_id_autorizado: authorizedProfileId,
+                motivo: reason,
+                mensaje: isBinary
+                  ? { type: "binary" }
+                  : message
+                    ? {
+                        type: message.type,
+                        params: message.params,
+                        action: message.action,
+                      }
+                  : {
+                      texto: data.toString().slice(0, 2048),
+                      error: parseError?.message,
+                    },
+                frecuencia_absoluta_hz: frequencyHz,
+                center_freq_config_hz: serverCenterFreqHz,
+                center_freq_ultimo_anunciado_hz: lastServerCenterFreqHz,
+                center_freq_usado_hz: centerFrequency,
+                limites_hz: {
+                  freq_izq_hz: row.freq_izq_hz,
+                  freq_der_hz: row.freq_der_hz,
+                },
+              });
               closeBoth(1008, "Control fuera del perfil autorizado");
               return;
             }
+            let forwardedData = data;
+            if (message?.type === "dspcontrol" && "offset_freq" in (message.params ?? {})) {
+              const tuning = clampOpenWebRxFrequency(
+                Number(serverCenterFreqHz ?? row.center_freq_hz) +
+                  message.params.offset_freq,
+                row,
+                serverCenterFreqHz ?? row.center_freq_hz,
+                serverSampleRateHz ?? row.sample_rate_hz,
+              );
+              if (tuning.clamped) {
+                message.params.offset_freq = Math.round(
+                  tuning.clampedFrequencyHz - tuning.centerHz,
+                );
+                forwardedData = JSON.stringify(message);
+              }
+            }
             if (upstream.readyState === WebSocket.OPEN) {
-              upstream.send(data, { binary: isBinary });
+              upstream.send(forwardedData, { binary: isBinary });
             }
           });
           upstream.on("message", (data, isBinary) => {
@@ -307,6 +405,16 @@ export function attachOpenWebRxRelay(server, pool) {
                       message.value,
                       row,
                     ).profileId;
+                    updateActiveProfileConfig(latestServerConfig);
+                  } else if (message.type === "config") {
+                    latestServerConfig = message.value;
+                    const reportedCenterHz = Number(
+                      message.value?.center_freq,
+                    );
+                    if (Number.isFinite(reportedCenterHz)) {
+                      lastServerCenterFreqHz = reportedCenterHz;
+                    }
+                    updateActiveProfileConfig(latestServerConfig);
                   }
                 } catch (error) {
                   console.error(

@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { OpenWebRxClient, openWebRxSocketUrl } from "../src/openwebrx.js";
-import { matchOpenWebRxProfile } from "../src/openwebrx-profile.js";
+import {
+  configMatchesOpenWebRxProfile,
+  matchOpenWebRxProfile,
+} from "../src/openwebrx-profile.js";
 
 test("OpenWebRX WebSocket URL uses the secure same-origin relay", () => {
   assert.equal(
@@ -46,7 +49,27 @@ test("profile matching falls back to one unique saved profile ID", () => {
   );
 });
 
-test("OpenWebRX loads the saved profile and tunes only within its channel", () => {
+test("the client waits for the selected profile config, not an earlier profile", () => {
+  const channel = { center_freq_hz: 7100000 };
+  assert.equal(
+    configMatchesOpenWebRxProfile(
+      { sdr_id: "sdrplay", profile_id: "40m", center_freq: 7100000, samp_rate: 500000 },
+      "sdrplay|40m",
+      channel,
+    ),
+    true,
+  );
+  assert.equal(
+    configMatchesOpenWebRxProfile(
+      { center_freq: 3675000, samp_rate: 500000 },
+      "sdrplay|40m",
+      channel,
+    ),
+    false,
+  );
+});
+
+test("OpenWebRX reuses an already active profile and tunes only within its channel", () => {
   const originalWebSocket = globalThis.WebSocket;
   const originalLocation = Object.getOwnPropertyDescriptor(
     globalThis,
@@ -113,21 +136,27 @@ test("OpenWebRX loads the saved profile and tunes only within its channel", () =
     socket.dispatch(
       "message",
       JSON.stringify({
+        type: "config",
+        value: {
+          center_freq: 145000000,
+          samp_rate: 2000000,
+          sdr_id: "3",
+          profile_id: "8",
+        },
+      }),
+    );
+    socket.dispatch(
+      "message",
+      JSON.stringify({
         type: "profiles",
         value: [{ id: "3|8", name: "2m" }],
       }),
     );
-    assert.deepEqual(JSON.parse(socket.sent.at(-1)), {
-      type: "selectprofile",
-      params: { profile: "3|8" },
-    });
-
-    socket.dispatch(
-      "message",
-      JSON.stringify({
-        type: "config",
-        value: { center_freq: 145000000, samp_rate: 2000000 },
-      }),
+    assert.equal(
+      socket.sent
+        .filter((message) => message.startsWith("{"))
+        .some((message) => JSON.parse(message).type === "selectprofile"),
+      false,
     );
     const controls = socket.sent
       .filter((message) => message.startsWith("{"))
@@ -145,8 +174,12 @@ test("OpenWebRX loads the saved profile and tunes only within its channel", () =
       action: "start",
     });
 
+    const beforeClampedTune = socket.sent.length;
+    assert.equal(client.tune(146000001, "NFM"), true);
+    assert.ok(socket.sent.length > beforeClampedTune);
+    assert.ok(states.some((message) => message.includes("Doppler limitado")));
     const beforeInvalidTune = socket.sent.length;
-    assert.equal(client.tune(146000001, "NFM"), false);
+    assert.equal(client.tune(146200000, "NFM"), false);
     assert.equal(socket.sent.length, beforeInvalidTune);
     assert.ok(states.some((message) => message.includes("fuera del rango")));
     assert.deepEqual(

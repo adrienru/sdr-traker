@@ -1,5 +1,9 @@
 import { modeMapFor } from "./sdr.js";
-import { matchOpenWebRxProfile } from "./openwebrx-profile.js";
+import {
+  clampOpenWebRxFrequency,
+  configMatchesOpenWebRxProfile,
+  matchOpenWebRxProfile,
+} from "./openwebrx-profile.js";
 
 const IMA_INDEX_TABLE = [-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8];
 const IMA_STEP_TABLE = [
@@ -171,6 +175,20 @@ export class OpenWebRxClient {
       return;
     }
     this.requestedProfileId = match.profileId;
+    if (
+      configMatchesOpenWebRxProfile(
+        this.config ?? {},
+        this.requestedProfileId,
+        this.channel,
+      )
+    ) {
+      this.profileRequested = true;
+      this.profileReady = true;
+      this.audioCompression = this.config.audio_compression ?? "none";
+      this.setState(`Perfil activo: ${match.profile.name}; sintonizando canal…`);
+      this.applyTune(true);
+      return;
+    }
     this.profileRequested = this.send({
       type: "selectprofile",
       params: { profile: this.requestedProfileId },
@@ -183,22 +201,18 @@ export class OpenWebRxClient {
   handleConfig(config) {
     if (!config || typeof config !== "object") return;
     this.config = config;
-    this.audioCompression = config.audio_compression ?? "none";
     if (this.profileRequested && !this.profileReady) {
-      const activeProfileIds =
-        config.sdr_id != null && config.profile_id != null
-          ? [
-              `${config.sdr_id}|${config.profile_id}`,
-              String(config.profile_id),
-            ]
-          : [];
       if (
-        activeProfileIds.length &&
-        !activeProfileIds.includes(this.requestedProfileId)
+        !configMatchesOpenWebRxProfile(
+          config,
+          this.requestedProfileId,
+          this.channel,
+        )
       ) {
         this.setState("Esperando que OpenWebRX cargue el perfil seleccionado…");
         return;
       }
+      this.audioCompression = config.audio_compression ?? "none";
       this.profileReady = true;
       this.setState("Perfil cargado; sintonizando canal…");
       this.applyTune(true);
@@ -206,51 +220,39 @@ export class OpenWebRxClient {
   }
 
   tune(frequencyHz, mode) {
-    this.pendingFrequency = Number(frequencyHz);
     this.pendingMode = mappedMode(this.receiver, this.channel, mode);
-    if (
-      this.pendingFrequency < Number(this.channel.freq_izq_hz) ||
-      this.pendingFrequency > Number(this.channel.freq_der_hz)
-    ) {
+    const tuning = clampOpenWebRxFrequency(
+      Number(frequencyHz),
+      this.channel,
+      this.config?.center_freq ?? this.channel.center_freq_hz,
+      this.config?.samp_rate ?? this.channel.sample_rate_hz,
+    );
+    if (!tuning.allowed) {
       this.setState("La frecuencia solicitada está fuera del rango del canal");
       return false;
     }
+    this.pendingFrequency = tuning.clampedFrequencyHz;
+    this.pendingWasClamped = tuning.clamped;
     if (!this.profileReady) return true;
     return this.applyTune(!this.dspStarted);
   }
 
   applyTune(start) {
-    const frequencyHz = this.pendingFrequency;
     const mode = this.pendingMode;
-    const leftHz = Number(this.channel.freq_izq_hz);
-    const rightHz = Number(this.channel.freq_der_hz);
-    const centerHz = Number(
+    const tuning = clampOpenWebRxFrequency(
+      this.pendingFrequency,
+      this.channel,
       this.config?.center_freq ?? this.channel.center_freq_hz,
-    );
-    const sampleRateHz = Number(
       this.config?.samp_rate ?? this.channel.sample_rate_hz,
     );
-    const limits = [
-      leftHz,
-      centerHz - sampleRateHz / 2,
-    ];
-    const lowerHz = Math.max(...limits);
-    const upperHz = Math.min(
-      rightHz,
-      centerHz + sampleRateHz / 2,
-    );
-    if (
-      !Number.isFinite(frequencyHz) ||
-      !Number.isFinite(lowerHz) ||
-      !Number.isFinite(upperHz) ||
-      lowerHz > upperHz ||
-      frequencyHz < lowerHz ||
-      frequencyHz > upperHz
-    ) {
+    if (!tuning.allowed) {
       this.setState("La frecuencia solicitada está fuera del rango del perfil");
       return false;
     }
 
+    const frequencyHz = tuning.clampedFrequencyHz;
+    const frequencyWasClamped = this.pendingWasClamped || tuning.clamped;
+    const centerHz = tuning.centerHz;
     const offsetFrequency = Math.round(frequencyHz - centerHz);
     if (start) {
       const [lowCut, highCut] = modePassband(mode);
@@ -277,7 +279,13 @@ export class OpenWebRxClient {
     }
     this.currentFrequency = frequencyHz;
     this.currentMode = mode;
-    this.setState(`Sintonizado en ${(frequencyHz / 1e6).toFixed(6)} MHz`);
+    this.pendingFrequency = frequencyHz;
+    this.pendingWasClamped = false;
+    this.setState(
+      frequencyWasClamped
+        ? `Doppler limitado al canal: ${(frequencyHz / 1e6).toFixed(6)} MHz`
+        : `Sintonizado en ${(frequencyHz / 1e6).toFixed(6)} MHz`,
+    );
     return true;
   }
 
