@@ -2,6 +2,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import {
   clampOpenWebRxFrequency,
   configMatchesOpenWebRxProfile,
+  mergeOpenWebRxConfig,
   matchOpenWebRxProfile,
 } from "../src/openwebrx-profile.js";
 
@@ -407,7 +408,10 @@ export function attachOpenWebRxRelay(server, pool) {
                     ).profileId;
                     updateActiveProfileConfig(latestServerConfig);
                   } else if (message.type === "config") {
-                    latestServerConfig = message.value;
+                    latestServerConfig = mergeOpenWebRxConfig(
+                      latestServerConfig,
+                      message.value,
+                    );
                     const reportedCenterHz = Number(
                       message.value?.center_freq,
                     );

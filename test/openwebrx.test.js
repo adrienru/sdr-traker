@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { OpenWebRxClient, openWebRxSocketUrl } from "../src/openwebrx.js";
 import {
   configMatchesOpenWebRxProfile,
+  mergeOpenWebRxConfig,
   matchOpenWebRxProfile,
 } from "../src/openwebrx-profile.js";
 
@@ -66,6 +67,40 @@ test("the client waits for the selected profile config, not an earlier profile",
       channel,
     ),
     false,
+  );
+  assert.equal(
+    configMatchesOpenWebRxProfile(
+      {
+        sdr_id: "sdrplay",
+        profile_id: "40m",
+        center_freq: 3675000,
+        samp_rate: 500000,
+      },
+      "sdrplay|40m",
+      channel,
+    ),
+    false,
+  );
+  const firstProfile = {
+    sdr_id: "sdrplay",
+    profile_id: "60m",
+    center_freq: 5350000,
+    samp_rate: 500000,
+  };
+  assert.deepEqual(
+    mergeOpenWebRxConfig(firstProfile, { profile_id: "40m" }),
+    { profile_id: "40m" },
+  );
+  assert.deepEqual(
+    mergeOpenWebRxConfig(
+      mergeOpenWebRxConfig(firstProfile, { profile_id: "40m" }),
+      { center_freq: 7100000, samp_rate: 500000 },
+    ),
+    {
+      profile_id: "40m",
+      center_freq: 7100000,
+      samp_rate: 500000,
+    },
   );
 });
 
@@ -137,12 +172,21 @@ test("OpenWebRX reuses an already active profile and tunes only within its chann
       "message",
       JSON.stringify({
         type: "config",
-        value: {
-          center_freq: 145000000,
-          samp_rate: 2000000,
-          sdr_id: "3",
-          profile_id: "8",
-        },
+        value: { center_freq: 145000000 },
+      }),
+    );
+    socket.dispatch(
+      "message",
+      JSON.stringify({
+        type: "config",
+        value: { samp_rate: 2000000, audio_compression: "none" },
+      }),
+    );
+    socket.dispatch(
+      "message",
+      JSON.stringify({
+        type: "config",
+        value: { sdr_id: "3", profile_id: "8" },
       }),
     );
     socket.dispatch(

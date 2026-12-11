@@ -41,12 +41,19 @@ test("the WSS relay uses the active saved profile before forwarding tuning", asy
         socket.send(
           JSON.stringify({
             type: "config",
-            value: {
-              center_freq: 145000000,
-              samp_rate: 2000000,
-              sdr_id: "3",
-              profile_id: "8",
-            },
+            value: { center_freq: 145000000 },
+          }),
+        );
+        socket.send(
+          JSON.stringify({
+            type: "config",
+            value: { samp_rate: 2000000 },
+          }),
+        );
+        socket.send(
+          JSON.stringify({
+            type: "config",
+            value: { sdr_id: "3", profile_id: "8" },
           }),
         );
         socket.send(

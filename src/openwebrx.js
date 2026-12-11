@@ -2,6 +2,7 @@ import { modeMapFor } from "./sdr.js";
 import {
   clampOpenWebRxFrequency,
   configMatchesOpenWebRxProfile,
+  mergeOpenWebRxConfig,
   matchOpenWebRxProfile,
 } from "./openwebrx-profile.js";
 
@@ -200,11 +201,11 @@ export class OpenWebRxClient {
 
   handleConfig(config) {
     if (!config || typeof config !== "object") return;
-    this.config = config;
+    this.config = mergeOpenWebRxConfig(this.config, config);
     if (this.profileRequested && !this.profileReady) {
       if (
         !configMatchesOpenWebRxProfile(
-          config,
+          this.config,
           this.requestedProfileId,
           this.channel,
         )
@@ -212,7 +213,7 @@ export class OpenWebRxClient {
         this.setState("Esperando que OpenWebRX cargue el perfil seleccionado…");
         return;
       }
-      this.audioCompression = config.audio_compression ?? "none";
+      this.audioCompression = this.config.audio_compression ?? "none";
       this.profileReady = true;
       this.setState("Perfil cargado; sintonizando canal…");
       this.applyTune(true);

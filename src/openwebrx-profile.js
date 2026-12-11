@@ -1,5 +1,27 @@
 export const MAX_DOPPLER_CLAMP_HZ = 100000;
 
+export function mergeOpenWebRxConfig(previous, update) {
+  if (!update || typeof update !== "object" || Array.isArray(update)) {
+    return previous ?? {};
+  }
+
+  const identityFields = ["sdr_id", "profile_id"];
+  const identityChanged = identityFields.some(
+    (field) =>
+      update[field] != null &&
+      previous?.[field] != null &&
+      String(update[field]) !== String(previous[field]),
+  );
+  const identityCleared = identityFields.some(
+    (field) => Object.hasOwn(update, field) && update[field] == null,
+  );
+
+  return {
+    ...(identityChanged || identityCleared ? {} : previous),
+    ...update,
+  };
+}
+
 export function matchOpenWebRxProfile(profiles, channel) {
   if (!Array.isArray(profiles)) return { profileId: null, ambiguous: false };
   const savedProfileId = String(channel.profile_id ?? "");
@@ -37,6 +59,9 @@ export function configMatchesOpenWebRxProfile(config, profileId, channel) {
     return false;
   }
 
+  const centerMatchesChannel = Math.abs(centerHz - expectedCenterHz) <= 1000;
+  if (!centerMatchesChannel) return false;
+
   const hasProfileIdentity =
     config.sdr_id != null || config.profile_id != null;
   if (hasProfileIdentity) {
@@ -50,7 +75,7 @@ export function configMatchesOpenWebRxProfile(config, profileId, channel) {
     return activeProfileIds.includes(profileId);
   }
 
-  return Math.abs(centerHz - expectedCenterHz) <= 1000;
+  return true;
 }
 
 export function clampOpenWebRxFrequency(
