@@ -30,13 +30,19 @@ Panel web para seguir satélites y mostrar receptores SDR cercanos, cobertura, t
    si hay TLE guardado, lo usa antes de consultar CelesTrak.
 3. Copia `.env.example` a `.env`.
 4. En `.env`, completa `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`,
-   `MYSQL_PASSWORD` y `MYSQL_DATABASE` con los datos de tu servidor. Si el
-   proveedor exige TLS, establece `MYSQL_SSL=true`.
+   `MYSQL_PASSWORD` y `MYSQL_DATABASE` con los datos de tu servidor. Agrega
+   también `VITE_CARTO_API_KEY` para las teselas del mapa. Si el proveedor
+   MySQL exige TLS, establece `MYSQL_SSL=true`.
 5. Asegúrate de que ese usuario tenga permiso para conectarse desde el equipo
    donde ejecutarás la app y para leer las tablas.
 
 No compartas ni subas `.env`: está excluido de Git. La aplicación no muestra la
 contraseña y el navegador habla con la API local, no directamente con MySQL.
+La clave CARTO sí se entrega al navegador como parte del bundle: restríngela por
+dominio desde CARTO y vuelve a ejecutar `npm run build` después de cambiarla
+para una instalación de producción. CARTO aplica cuotas y condiciones distintas
+según el uso comercial; revisa sus [planes de Basemaps](https://carto.com/basemaps/)
+antes de publicar la app.
 
 La API incluye:
 

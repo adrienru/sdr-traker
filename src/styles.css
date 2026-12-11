@@ -58,6 +58,8 @@ main {
 #side { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid #263040; }
 #mapbox { position: relative; }
 #map { height: 320px; }
+#map-status { position: absolute; inset: 0; z-index: 999; display: grid; place-items: center; padding: 16px; background: rgba(13, 17, 23, .9); color: var(--muted); font-size: 13px; text-align: center; }
+#map-status[hidden] { display: none; }
 #channel-filter { display: grid; gap: 6px; padding: 8px 12px 0; }
 #channel-filter label { font-size: 12px; }
 #sat-channel { width: 100%; }

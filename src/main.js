@@ -33,10 +33,22 @@ const map = L.map("map", { worldCopyJump: true }).setView(
   [OBSERVER.lat, OBSERVER.lon],
   2,
 );
-L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  maxZoom: 8,
-  attribution: "© OSM",
-}).addTo(map);
+const cartoApiKey = import.meta.env.VITE_CARTO_API_KEY?.trim();
+if (cartoApiKey) {
+  L.tileLayer(
+    `https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(cartoApiKey)}`,
+    {
+      maxZoom: 8,
+      attribution:
+        '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, © <a href="https://carto.com/attribution/">CARTO</a>',
+    },
+  ).addTo(map);
+} else {
+  const mapStatus = byId("map-status");
+  mapStatus.textContent =
+    "Configura VITE_CARTO_API_KEY en .env para cargar el mapa.";
+  mapStatus.hidden = false;
+}
 L.circleMarker([OBSERVER.lat, OBSERVER.lon], { radius: 5, color: "#f85149" })
   .addTo(map)
   .bindTooltip("OA1ENL");
