@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { OpenWebRxClient, openWebRxSocketUrl } from "../src/openwebrx.js";
+import { matchOpenWebRxProfile } from "../src/openwebrx-profile.js";
 
 test("OpenWebRX WebSocket URL uses the secure same-origin relay", () => {
   assert.equal(
@@ -21,6 +22,27 @@ test("OpenWebRX refuses channels without a saved SDR profile", () => {
         { id: 9, sdr: null, profile_id: null },
       ),
     /no tiene SDR y perfil configurados/,
+  );
+});
+
+test("profile matching falls back to one unique saved profile ID", () => {
+  assert.deepEqual(
+    matchOpenWebRxProfile(
+      [{ id: "1|735bac72|19bd123b", name: "2m" }],
+      { sdr: "SDR-2|another-value", profile_id: "19bd123b" },
+    ),
+    {
+      profileId: "1|735bac72|19bd123b",
+      profile: { id: "1|735bac72|19bd123b", name: "2m" },
+      ambiguous: false,
+    },
+  );
+  assert.equal(
+    matchOpenWebRxProfile(
+      [{ id: "1|19bd123b" }, { id: "2|19bd123b" }],
+      { sdr: "SDR-2", profile_id: "19bd123b" },
+    ).ambiguous,
+    true,
   );
 });
 

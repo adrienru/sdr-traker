@@ -10,7 +10,10 @@ import {
   lookAnglesAt,
   positionAt,
 } from "./orbit.js";
-import { compatibleSdrChannels } from "./sdr.js";
+import {
+  compatibleSdrChannels,
+  preferredSdrChannels,
+} from "./sdr.js";
 import { createReceiverCard, updateReceiverCard } from "./receiver-card.js";
 
 const OBSERVER = { lat: -5.09, lon: -81.11 };
@@ -144,7 +147,7 @@ function receiverViewsFor(receiver) {
   ) {
     return [];
   }
-  return compatibleSdrChannels(receiver, selectedChannel).map((match) => ({
+  return preferredSdrChannels(receiver, selectedChannel).map((match) => ({
     ...receiver,
     key: `${receiver.id}:${match.nodeChannel.id}`,
     name: receiver.nombre,
@@ -391,6 +394,14 @@ function tick() {
   coverageCircle.setLatLng(satelliteCoordinates).setRadius(radiusKm * 1000);
 
   const compatibleViews = receivers.flatMap(receiverViewsFor);
+  const hasIncompleteOpenWebRxChannel = receivers.some(
+    (receiver) =>
+      Number(receiver.tipo_sdr_id) === 1 &&
+      selectedReceiverTypes.has(receiver.tipo_sdr) &&
+      compatibleSdrChannels(receiver, selectedChannel).some(
+        ({ nodeChannel }) => !nodeChannel.sdr || !nodeChannel.profile_id,
+      ),
+  );
   const sortedReceivers = compatibleViews
     .map((receiver) => ({
       receiver,
@@ -485,8 +496,12 @@ function tick() {
     compatibleViews.map((receiver) => receiver.id),
   ).size;
   byId("filter-status").textContent = compatibleViews.length
-    ? `${compatibleNodes} SDR compatibles (${selectedChannel.servicio})`
-    : "Ningún SDR recibe la frecuencia RX de este canal";
+    ? `${compatibleNodes} SDR compatibles (${selectedChannel.servicio})${
+        hasIncompleteOpenWebRxChannel ? " · canales sin perfil omitidos" : ""
+      }`
+    : hasIncompleteOpenWebRxChannel
+      ? "Canales OpenWebRX compatibles sin SDR/perfil configurados"
+      : "Ningún SDR recibe la frecuencia RX de este canal";
   byId("info").innerHTML =
     `<b>${escapeHtml(settings.label)}</b> · TLE: ${escapeHtml(byId("st").dataset.source ?? "—")}<br>` +
     `Lat/Lon: ${position.latitude.toFixed(2)}, ${position.longitude.toFixed(2)} · Alt ${position.altitudeKm.toFixed(0)} km<br>` +

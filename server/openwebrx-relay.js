@@ -1,4 +1,5 @@
 import { WebSocket, WebSocketServer } from "ws";
+import { matchOpenWebRxProfile } from "../src/openwebrx-profile.js";
 
 const MAX_CONNECTIONS_PER_CHANNEL = 8;
 const MAX_TOTAL_CONNECTIONS = 64;
@@ -256,7 +257,6 @@ export function attachOpenWebRxRelay(server, pool) {
           return;
         }
 
-        const profile = `${row.sdr}|${row.profile_id}`;
         upstream = new WebSocket(openWebRxUpstreamUrl(row.url_base), {
           maxPayload: MAX_MESSAGE_BYTES,
           perMessageDeflate: false,
@@ -271,6 +271,7 @@ export function attachOpenWebRxRelay(server, pool) {
         webSocketServer.handleUpgrade(request, socket, head, (client) => {
           upgraded = true;
           let closing = false;
+          let authorizedProfileId = null;
           const closeBoth = (code = 1000, reason = "Conexión cerrada") => {
             if (closing) return;
             closing = true;
@@ -281,7 +282,12 @@ export function attachOpenWebRxRelay(server, pool) {
 
           client.on("message", (data, isBinary) => {
             if (
-              !isAllowedOpenWebRxMessage(data, isBinary, row, profile)
+              !isAllowedOpenWebRxMessage(
+                data,
+                isBinary,
+                row,
+                authorizedProfileId,
+              )
             ) {
               closeBoth(1008, "Control fuera del perfil autorizado");
               return;
@@ -291,6 +297,25 @@ export function attachOpenWebRxRelay(server, pool) {
             }
           });
           upstream.on("message", (data, isBinary) => {
+            if (!isBinary) {
+              const text = data.toString();
+              if (text.startsWith("{")) {
+                try {
+                  const message = JSON.parse(text);
+                  if (message.type === "profiles") {
+                    authorizedProfileId = matchOpenWebRxProfile(
+                      message.value,
+                      row,
+                    ).profileId;
+                  }
+                } catch (error) {
+                  console.error(
+                    "Mensaje de perfiles OpenWebRX no válido:",
+                    error.message,
+                  );
+                }
+              }
+            }
             if (client.readyState === WebSocket.OPEN) {
               client.send(data, { binary: isBinary });
             }

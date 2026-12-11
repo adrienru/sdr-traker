@@ -50,9 +50,12 @@ frecuencia RX. Los receptores que no son OpenWebRX usan sus rangos de
 `canales_nodo_sdr`, la plantilla del tipo SDR y `param_url`. Los nodos con
 `tipo_sdr_id = 1` leen los perfiles y límites de frecuencia de
 `chanel_bar_satelite`; se conectan al WebSocket de OpenWebRX, cargan el perfil
-configurado y sintonizan dentro de los límites del canal. El audio se activa
-desde el botón de cada tarjeta por las restricciones de reproducción automática
-del navegador. Cada canal compatible abre una vista independiente.
+configurado y sintonizan dentro de los límites del canal. Por nodo se elige un
+solo perfil compatible: primero `es_defecto` y luego el centro más cercano a la
+frecuencia RX. Los perfiles sin `sdr` o `profile_id` se omiten. El audio se
+activa desde el botón de cada tarjeta por las restricciones de reproducción
+automática del navegador. Los demás tipos conservan una vista por rango
+compatible.
 Para una instalación publicada bajo HTTPS, el proxy inverso debe permitir
 WebSocket (Upgrade) en `/api/openwebrx/*`; la app retransmite esas conexiones
 seguras únicamente a nodos OpenWebRX activos y perfiles existentes en MySQL.

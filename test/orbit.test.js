@@ -5,7 +5,11 @@ import {
   haversineDistance,
   loadSatellite,
 } from "../src/orbit.js";
-import { compatibleSdrChannels, receiverUrl } from "../src/sdr.js";
+import {
+  compatibleSdrChannels,
+  preferredSdrChannels,
+  receiverUrl,
+} from "../src/sdr.js";
 
 test("haversine distance is zero at the same coordinates", () => {
   assert.equal(haversineDistance(-5.09, -81.11, -5.09, -81.11), 0);
@@ -121,6 +125,58 @@ test("profile channels use their selected left and right frequency limits", () =
       { rx_hz: 146000001 },
     ).length,
     0,
+  );
+});
+
+test("OpenWebRX picks one compatible default profile, then the nearest center", () => {
+  const channels = [
+    {
+      id: 1,
+      freq_izq_hz: 144000000,
+      center_freq_hz: 145010000,
+      freq_der_hz: 146000000,
+      sample_rate_hz: 2000000,
+      sdr: "1",
+      profile_id: "near",
+      es_defecto: 0,
+    },
+    {
+      id: 2,
+      freq_izq_hz: 144000000,
+      center_freq_hz: 145500000,
+      freq_der_hz: 146000000,
+      sample_rate_hz: 2000000,
+      sdr: "1",
+      profile_id: "default-far",
+      es_defecto: 1,
+    },
+    {
+      id: 3,
+      freq_izq_hz: 144000000,
+      center_freq_hz: 145200000,
+      freq_der_hz: 146000000,
+      sample_rate_hz: 2000000,
+      sdr: "1",
+      profile_id: "default-near",
+      es_defecto: 1,
+    },
+    {
+      id: 4,
+      freq_izq_hz: 144000000,
+      center_freq_hz: 145000001,
+      freq_der_hz: 146000000,
+      sample_rate_hz: 2000000,
+      sdr: "",
+      profile_id: null,
+      es_defecto: 1,
+    },
+  ];
+  assert.deepEqual(
+    preferredSdrChannels(
+      { tipo_sdr_id: 1, canales: channels },
+      { rx_hz: 145000000 },
+    ).map(({ nodeChannel }) => nodeChannel.id),
+    [3],
   );
 });
 

@@ -8,14 +8,22 @@ export function modeMapFor(receiver) {
 function inRange(frequencyHz, nodeChannel) {
   const minimum = Number(nodeChannel.freq_izq_hz ?? nodeChannel.freq_min_hz);
   const maximum = Number(nodeChannel.freq_der_hz ?? nodeChannel.freq_max_hz);
+  const center = Number(nodeChannel.center_freq_hz);
+  const sampleRate = Number(nodeChannel.sample_rate_hz);
+  const lower = Number.isFinite(center) && sampleRate > 0
+    ? Math.max(minimum, center - sampleRate / 2)
+    : minimum;
+  const upper = Number.isFinite(center) && sampleRate > 0
+    ? Math.min(maximum, center + sampleRate / 2)
+    : maximum;
   return (
     Number.isFinite(frequencyHz) &&
     frequencyHz > 0 &&
-    Number.isFinite(minimum) &&
-    Number.isFinite(maximum) &&
-    minimum <= maximum &&
-    frequencyHz >= minimum &&
-    frequencyHz <= maximum
+    Number.isFinite(lower) &&
+    Number.isFinite(upper) &&
+    lower <= upper &&
+    frequencyHz >= lower &&
+    frequencyHz <= upper
   );
 }
 
@@ -28,6 +36,33 @@ export function compatibleSdrChannels(receiver, satelliteChannel) {
     }
     return [];
   });
+}
+
+export function preferredSdrChannels(receiver, satelliteChannel) {
+  const matches = compatibleSdrChannels(receiver, satelliteChannel);
+  if (Number(receiver.tipo_sdr_id) !== 1) return matches;
+
+  return matches
+    .filter(({ nodeChannel }) => nodeChannel.sdr && nodeChannel.profile_id)
+    .sort((a, b) => {
+      const defaultDifference =
+        Number(b.nodeChannel.es_defecto) - Number(a.nodeChannel.es_defecto);
+      const centerDifference =
+        Math.abs(
+          Number(a.nodeChannel.center_freq_hz) -
+            Number(satelliteChannel.rx_hz),
+        ) -
+        Math.abs(
+          Number(b.nodeChannel.center_freq_hz) -
+            Number(satelliteChannel.rx_hz),
+        );
+      return (
+        defaultDifference ||
+        centerDifference ||
+        Number(a.nodeChannel.id) - Number(b.nodeChannel.id)
+      );
+    })
+    .slice(0, 1);
 }
 
 function appendParameter(url, parameter) {

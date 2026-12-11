@@ -1,4 +1,5 @@
 import { modeMapFor } from "./sdr.js";
+import { matchOpenWebRxProfile } from "./openwebrx-profile.js";
 
 const IMA_INDEX_TABLE = [-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8];
 const IMA_STEP_TABLE = [
@@ -101,8 +102,15 @@ export class OpenWebRxClient {
     this.socket.addEventListener("error", () => {
       this.setState("Error de conexión WebSocket");
     });
-    this.socket.addEventListener("close", () => {
-      if (!this.destroyed) this.setState("Conexión OpenWebRX cerrada");
+    this.socket.addEventListener("close", (event) => {
+      if (this.destroyed) return;
+      this.setState(
+        event.code === 1000
+          ? "Conexión OpenWebRX cerrada normalmente"
+          : `OpenWebRX cerró la conexión (${event.code})${
+              event.reason ? `: ${event.reason}` : ""
+            }`,
+      );
     });
     this.setState("Conectando con OpenWebRX…");
   }
@@ -153,19 +161,22 @@ export class OpenWebRxClient {
       this.setState("OpenWebRX devolvió una lista de perfiles no válida");
       return;
     }
-    const profile = profiles.find(
-      (item) => String(item.id) === this.targetProfile,
-    );
-    if (!profile) {
-      this.setState(`No se encontró el perfil ${this.targetProfile}`);
+    const match = matchOpenWebRxProfile(profiles, this.channel);
+    if (!match.profile) {
+      this.setState(
+        match.ambiguous
+          ? `El profile_id ${this.channel.profile_id} coincide con varios perfiles`
+          : `No se encontró el perfil ${this.targetProfile}`,
+      );
       return;
     }
+    this.requestedProfileId = match.profileId;
     this.profileRequested = this.send({
       type: "selectprofile",
-      params: { profile: this.targetProfile },
+      params: { profile: this.requestedProfileId },
     });
     if (this.profileRequested) {
-      this.setState(`Cargando perfil: ${profile.name}`);
+      this.setState(`Cargando perfil: ${match.profile.name}`);
     }
   }
 
@@ -174,10 +185,16 @@ export class OpenWebRxClient {
     this.config = config;
     this.audioCompression = config.audio_compression ?? "none";
     if (this.profileRequested && !this.profileReady) {
+      const activeProfileIds =
+        config.sdr_id != null && config.profile_id != null
+          ? [
+              `${config.sdr_id}|${config.profile_id}`,
+              String(config.profile_id),
+            ]
+          : [];
       if (
-        config.sdr_id != null &&
-        config.profile_id != null &&
-        `${config.sdr_id}|${config.profile_id}` !== this.targetProfile
+        activeProfileIds.length &&
+        !activeProfileIds.includes(this.requestedProfileId)
       ) {
         this.setState("Esperando que OpenWebRX cargue el perfil seleccionado…");
         return;
